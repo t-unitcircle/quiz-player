@@ -1,0 +1,1800 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>クイズ問題集 聞き流しプレイヤー</title>
+  <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+  <style>
+    :root {
+      --bg: #f8f9fa;
+      --surface: #ffffff;
+      --border: #dee2e6;
+      --text: #212529;
+      --text-muted: #6c757d;
+      --primary: #1a56db;
+      --primary-hover: #1e429f;
+      --accent-bg: #eef2ff;
+      --danger: #c81e1e;
+      --warning-bg: #fffbeb;
+      --warning-border: #fcd34d;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      padding: 16px;
+    }
+
+    .container {
+      max-width: 960px;
+      margin: 0 auto;
+    }
+
+    header {
+      margin-bottom: 16px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    header h1 {
+      font-size: 1.3rem;
+      font-weight: 700;
+    }
+
+    header .subtitle {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    /* タブナビゲーション */
+    .tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+      border-bottom: 2px solid var(--border);
+      margin-bottom: 16px;
+    }
+
+    .tab-btn {
+      padding: 10px 18px;
+      border: 1px solid transparent;
+      border-bottom: none;
+      background: transparent;
+      color: var(--text-muted);
+      font-weight: 600;
+      font-size: 0.9rem;
+      cursor: pointer;
+      border-radius: 6px 6px 0 0;
+      margin-bottom: -2px;
+      touch-action: manipulation;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    .tab-btn:hover {
+      color: var(--text);
+      background: #e9ecef;
+    }
+
+    .tab-btn.active {
+      background: var(--surface);
+      color: var(--primary);
+      border-color: var(--border);
+      border-bottom: 2px solid var(--surface);
+    }
+
+    .tab-panel {
+      display: none;
+    }
+
+    .tab-panel.active {
+      display: block;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 18px;
+      margin-bottom: 16px;
+    }
+
+    .card-title {
+      font-size: 0.95rem;
+      font-weight: 700;
+      margin-bottom: 12px;
+      color: var(--text);
+      border-left: 3px solid var(--primary);
+      padding-left: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    /* 読み込みエリア */
+    .source-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    @media (max-width: 720px) {
+      .source-grid {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .drop-zone {
+      border: 2px dashed var(--border);
+      border-radius: 6px;
+      padding: 20px 14px;
+      text-align: center;
+      cursor: pointer;
+      transition: border-color 0.15s, background-color 0.15s;
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      min-height: 120px;
+    }
+
+    .drop-zone:hover, .drop-zone.dragover {
+      border-color: var(--primary);
+      background-color: var(--accent-bg);
+    }
+
+    .drop-zone p {
+      font-size: 0.88rem;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .drop-zone span {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .gsheet-box {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .gsheet-box label {
+      font-size: 0.85rem;
+      font-weight: 600;
+    }
+
+    .input-row {
+      display: flex;
+      gap: 6px;
+    }
+
+    input[type="file"] {
+      display: none;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 12px;
+    }
+
+    .grid-4 {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+    }
+
+    @media (max-width: 680px) {
+      .grid-2, .grid-3, .grid-4 {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field label {
+      font-size: 0.8rem;
+      font-weight: 600;
+      color: var(--text-muted);
+    }
+
+    select, input[type="number"], input[type="text"], textarea {
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-size: 0.88rem;
+      background: #fff;
+      color: var(--text);
+      width: 100%;
+      font-family: inherit;
+    }
+
+    textarea {
+      resize: vertical;
+      line-height: 1.5;
+    }
+
+    .checkbox-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.86rem;
+      cursor: pointer;
+    }
+
+    /* プレビュー・一覧テーブル */
+    .table-wrap {
+      overflow-x: auto;
+      margin-top: 12px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.82rem;
+    }
+
+    th, td {
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid var(--border);
+      padding: 6px 8px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      background: #f1f3f5;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+
+    .preview-table td {
+      max-width: 240px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* プレイヤー表示エリア */
+    .player-display {
+      background: #f1f3f5;
+      border-radius: 6px;
+      padding: 18px;
+      margin-bottom: 14px;
+      min-height: 160px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+
+    .status-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      margin-bottom: 10px;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .phase-badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 4px;
+      font-weight: 600;
+      font-size: 0.78rem;
+      background: #e9ecef;
+      color: var(--text);
+    }
+
+    .phase-badge.active {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .question-text {
+      font-size: 1.05rem;
+      font-weight: 600;
+      margin-bottom: 8px;
+      min-height: 2.8em;
+    }
+
+    .reading-sub {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      margin-bottom: 8px;
+    }
+
+    .answer-text {
+      font-size: 0.98rem;
+      color: var(--primary);
+      font-weight: 700;
+      padding-top: 10px;
+      border-top: 1px dashed var(--border);
+      min-height: 2.2em;
+    }
+
+    /* ボタン群 */
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+    }
+
+    button {
+      padding: 8px 14px;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      background: #fff;
+      color: var(--text);
+      font-size: 0.86rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background-color 0.15s;
+      white-space: nowrap;
+      touch-action: manipulation;
+    }
+
+    button:hover:not(:disabled) {
+      background: #f1f3f5;
+    }
+
+    button:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    button.btn-primary {
+      background: var(--primary);
+      color: #fff;
+      border-color: var(--primary);
+    }
+
+    button.btn-primary:hover:not(:disabled) {
+      background: var(--primary-hover);
+    }
+
+    button.btn-danger {
+      color: var(--danger);
+      border-color: #f8b4b4;
+    }
+
+    button.btn-sm {
+      padding: 4px 10px;
+      font-size: 0.78rem;
+    }
+
+    .range-inputs {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .range-inputs input {
+      width: 72px;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .note {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-top: 6px;
+    }
+
+    .status-msg {
+      font-size: 0.82rem;
+      margin-top: 8px;
+      padding: 6px 10px;
+      border-radius: 4px;
+      background: var(--accent-bg);
+      color: var(--primary);
+    }
+
+    .status-msg.error {
+      background: #fef2f2;
+      color: var(--danger);
+    }
+
+    /* クイック編集モーダル/パネル */
+    .quick-edit-box {
+      margin-top: 12px;
+      padding: 14px;
+      background: var(--warning-bg);
+      border: 1px solid var(--warning-border);
+      border-radius: 6px;
+    }
+
+    .quick-edit-box h4 {
+      font-size: 0.86rem;
+      margin-bottom: 10px;
+    }
+
+    /* 個別設定テーブル */
+    .list-table td {
+      padding: 8px;
+    }
+
+    .list-table tr.excluded-row {
+      background: #f8f9fa;
+      opacity: 0.55;
+    }
+
+    .list-table input[type="text"] {
+      padding: 5px 7px;
+      font-size: 0.82rem;
+    }
+
+    .list-table input[type="number"] {
+      padding: 5px 6px;
+      font-size: 0.82rem;
+      width: 68px;
+    }
+
+    .orig-text {
+      font-size: 0.8rem;
+      color: var(--text);
+      margin-bottom: 4px;
+      word-break: break-all;
+    }
+
+    .badge-custom {
+      display: inline-block;
+      font-size: 0.7rem;
+      padding: 1px 5px;
+      border-radius: 3px;
+      background: #dbeafe;
+      color: #1e40af;
+      margin-left: 4px;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>クイズ問題集 聞き流しプレイヤー</h1>
+      <span class="subtitle" id="currentSourceLabel">データ未読込</span>
+    </header>
+
+    <!-- タブナビゲーション -->
+    <nav class="tabs">
+      <button type="button" class="tab-btn active" data-tab="tab-player" onclick="switchTab('tab-player')">1. 読込・再生</button>
+      <button type="button" class="tab-btn" data-tab="tab-bulk" onclick="switchTab('tab-bulk')">2. 一括設定（共通辞書・整形）</button>
+      <button type="button" class="tab-btn" data-tab="tab-items" onclick="switchTab('tab-items')">3. 問題一覧・個別設定 (<span id="tabItemCount">0</span>)</button>
+    </nav>
+
+    <!-- ==================== タブ1: 読込・再生 ==================== -->
+    <div id="tab-player" class="tab-panel active">
+      <!-- データソース読み込み -->
+      <div class="card">
+        <div class="card-title">問題データの読み込み（Excel / CSV / Googleスプレッドシート）</div>
+        <div class="source-grid">
+          <!-- ローカルファイル -->
+          <div class="drop-zone" id="dropZone">
+            <p>Excel (.xlsx / .xls) / CSV をドロップ</p>
+            <span>またはクリックしてファイルを選択（オフライン対応）</span>
+            <input type="file" id="fileInput" accept=".xlsx,.xls,.csv">
+          </div>
+
+          <!-- スプレッドシートURL -->
+          <div class="gsheet-box">
+            <label for="gsheetUrlInput">Googleスプレッドシート URL</label>
+            <div class="input-row">
+              <input type="text" id="gsheetUrlInput" placeholder="https://docs.google.com/spreadsheets/d/...">
+              <button type="button" class="btn-primary" id="loadGsheetBtn">読込</button>
+            </div>
+            <div class="input-row" id="historyRow" style="display:none;">
+              <select id="urlHistorySelect" style="font-size: 0.8rem; padding: 5px;"></select>
+              <button type="button" class="btn-sm" id="loadHistoryBtn">履歴から読込</button>
+            </div>
+            <span class="note">※スプレッドシートの共有設定を「リンクを知っている全員（閲覧者）」にしてください。</span>
+          </div>
+        </div>
+
+        <div id="loadStatusMsg" class="status-msg hidden"></div>
+
+        <!-- 列マッピング設定 -->
+        <div id="mappingSection" class="hidden" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border);">
+          <div class="grid-4">
+            <div class="field" id="sheetSelectField">
+              <label for="sheetSelect">シート選択</label>
+              <select id="sheetSelect"></select>
+            </div>
+            <div class="field">
+              <label for="questionColSelect">問題文の列（必須）</label>
+              <select id="questionColSelect"></select>
+            </div>
+            <div class="field">
+              <label for="answerColSelect">答えの列（必須）</label>
+              <select id="answerColSelect"></select>
+            </div>
+            <div class="field">
+              <label for="qReadingColSelect">問題読み仮名の列（任意）</label>
+              <select id="qReadingColSelect"></select>
+            </div>
+          </div>
+
+          <div class="grid-4" style="margin-top: 10px;">
+            <div class="field">
+              <label for="aReadingColSelect">答え読み仮名の列（任意）</label>
+              <select id="aReadingColSelect"></select>
+            </div>
+            <div class="field" style="grid-column: span 3; justify-content: center;">
+              <label class="checkbox-row" style="margin-top: 16px;">
+                <input type="checkbox" id="hasHeaderCheck" checked>
+                <span>1行目を見出し（ヘッダー）として読み上げから除外する</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="table-wrap">
+            <table class="preview-table" id="previewTable"></table>
+          </div>
+          <p class="note" id="loadedCountText"></p>
+        </div>
+      </div>
+
+      <!-- プレイヤー本体 -->
+      <div class="card">
+        <div class="card-title">
+          <span>BGMプレイヤー</span>
+          <span id="sleepTimerDisplay" style="font-size: 0.8rem; font-weight: normal; color: var(--text-muted);"></span>
+        </div>
+
+        <div class="player-display">
+          <div class="status-bar">
+            <span id="progressText">0 / 0 問目</span>
+            <span class="phase-badge" id="phaseBadge">待機中</span>
+          </div>
+          <div>
+            <div class="question-text" id="displayQuestion">問題データを読み込んで「再生」を押してください。</div>
+            <div class="reading-sub" id="displayReadingSub"></div>
+          </div>
+          <div class="answer-text" id="displayAnswer"></div>
+        </div>
+
+        <div class="controls">
+          <button type="button" class="btn-primary" id="playBtn" disabled>再生</button>
+          <button type="button" id="pauseBtn" disabled>一時停止</button>
+          <button type="button" class="btn-danger" id="stopBtn" disabled>停止</button>
+          <button type="button" id="prevBtn" disabled>前の問題</button>
+          <button type="button" id="nextBtn" disabled>次の問題</button>
+          <button type="button" id="quickEditToggleBtn" disabled style="margin-left: auto;">この問題の読みを修正</button>
+        </div>
+
+        <!-- 再生中のクイック個別編集パネル -->
+        <div id="quickEditBox" class="quick-edit-box hidden">
+          <h4>現在の問題の個別設定（保存すると次回以降も記憶されます）</h4>
+          <div class="grid-2">
+            <div class="field">
+              <label>問題文の読み上げテキスト（空欄なら元の文を使用）</label>
+              <input type="text" id="qeQuestionReading" placeholder="ひらがな・カタカナで読み方を入力">
+            </div>
+            <div class="field">
+              <label>答えの読み上げテキスト（空欄なら元の答えを使用）</label>
+              <input type="text" id="qeAnswerReading" placeholder="ひらがな・カタカナで読み方を入力">
+            </div>
+          </div>
+          <div class="controls" style="margin-top: 10px;">
+            <button type="button" class="btn-primary btn-sm" id="qeSaveBtn">保存してテスト再生</button>
+            <button type="button" class="btn-sm" id="qeCloseBtn">閉じる</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- 基本再生設定 -->
+      <div class="card">
+        <div class="card-title">再生・タイミング設定</div>
+        <div class="grid-4">
+          <div class="field">
+            <label for="voiceSelect">音声の種類</label>
+            <select id="voiceSelect"></select>
+          </div>
+          <div class="field">
+            <label for="rateInput">基本速度 (<span id="rateVal">1.2</span>倍)</label>
+            <input type="range" id="rateInput" min="0.6" max="2.0" step="0.1" value="1.2" style="margin-top: 8px;">
+          </div>
+          <div class="field">
+            <label for="thinkingTimeInput">基本シンキングタイム（秒）</label>
+            <input type="number" id="thinkingTimeInput" min="0" max="30" step="0.5" value="3">
+          </div>
+          <div class="field">
+            <label for="intervalTimeInput">次の問題までの間隔（秒）</label>
+            <input type="number" id="intervalTimeInput" min="0" max="15" step="0.5" value="1.5">
+          </div>
+        </div>
+
+        <div class="grid-4" style="margin-top: 12px;">
+          <div class="field">
+            <label>出題範囲（有効問題番号）</label>
+            <div class="range-inputs">
+              <input type="number" id="rangeStartInput" min="1" value="1">
+              <span>〜</span>
+              <input type="number" id="rangeEndInput" min="1" value="1">
+            </div>
+          </div>
+          <div class="field">
+            <label for="sleepMinutesInput">スリープタイマー（分 / 0で無効）</label>
+            <input type="number" id="sleepMinutesInput" min="0" max="180" step="5" value="0">
+          </div>
+          <div class="field" style="grid-column: span 2;">
+            <label>再生オプション</label>
+            <div style="display: flex; gap: 16px; margin-top: 6px; flex-wrap: wrap;">
+              <label class="checkbox-row">
+                <input type="checkbox" id="shuffleCheck">
+                <span>シャッフル再生</span>
+              </label>
+              <label class="checkbox-row">
+                <input type="checkbox" id="loopCheck" checked>
+                <span>全問ループ再生</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== タブ2: 一括設定 ==================== -->
+    <div id="tab-bulk" class="tab-panel">
+      <div class="card">
+        <div class="card-title">一括テキスト整形ルール（全問題に自動適用）</div>
+        <div style="display: flex; flex-direction: column; gap: 10px;">
+          <label class="checkbox-row">
+            <input type="checkbox" id="stripParenCheck" checked>
+            <span>丸括弧（ ）・（ ）内の補足やルビを読み上げから除外する（例：「織田信長（おだのぶなが）」→「織田信長」）</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="stripBracketCheck" checked>
+            <span>隅付き括弧【 】・角括弧［ ］内のジャンル表記や注釈を読み上げから除外する</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="normalizeSymbolsCheck" checked>
+            <span>読み上げに不要な記号（※、★、◆、URLなど）を除去する</span>
+          </label>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">共通ユーザー辞書（単語の一括読み替えルール）</div>
+        <p class="note" style="margin-bottom: 10px;">
+          1行につき「置換前の単語=読み方」の形式で記述してください（区切りは半角イコール <code>=</code> またはカンマ <code>,</code>）。<br>
+          ここで登録したルールは、すべての問題集ファイルに共通して自動保存・適用されます。
+        </p>
+        <textarea id="bulkDictTextarea" rows="10" placeholder="例：&#10;何人=なにじん&#10;〜氏=し&#10;日本一=にほんいち&#10;1位=いちい"></textarea>
+        <div class="controls" style="margin-top: 10px;">
+          <button type="button" class="btn-primary" id="saveBulkDictBtn">一括設定を保存</button>
+          <span id="bulkSaveStatus" class="note" style="margin: 0;"></span>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==================== タブ3: 問題一覧・個別設定 ==================== -->
+    <div id="tab-items" class="tab-panel">
+      <div class="card">
+        <div class="card-title">
+          <span>問題ごとの個別設定（読み仮名・シンキングタイム・除外）</span>
+          <div class="controls">
+            <button type="button" class="btn-sm" id="exportCsvBtn" disabled>修正済みCSVをダウンロード</button>
+            <button type="button" class="btn-sm btn-danger" id="clearItemOverridesBtn">個別設定を全リセット</button>
+          </div>
+        </div>
+
+        <div class="grid-2" style="margin-bottom: 12px;">
+          <div class="field">
+            <label for="itemSearchInput">キーワード検索（問題文・答え）</label>
+            <input type="text" id="itemSearchInput" placeholder="検索ワードを入力...">
+          </div>
+          <div class="field">
+            <label for="itemFilterSelect">表示フィルタ</label>
+            <select id="itemFilterSelect">
+              <option value="all">すべて表示</option>
+              <option value="customized">個別設定済みの問題のみ</option>
+              <option value="excluded">除外（スキップ）中の問題のみ</option>
+            </select>
+          </div>
+        </div>
+
+        <p class="note" style="margin-bottom: 10px;">
+          ※「問題読み仮名」「答え読み仮名」に入力すると、元の文章や一括辞書よりも優先して読み上げられます。設定はブラウザに自動保存されます。
+        </p>
+
+        <div class="table-wrap">
+          <table class="list-table">
+            <thead>
+              <tr>
+                <th style="width: 48px;">No.</th>
+                <th style="width: 52px;">有効</th>
+                <th>問題文 / 個別読み仮名</th>
+                <th>答え / 個別読み仮名</th>
+                <th style="width: 90px;">個別秒数</th>
+                <th style="width: 64px;">試聴</th>
+              </tr>
+            </thead>
+            <tbody id="itemListBody">
+              <tr><td colspan="6" style="text-align:center; padding: 20px; color: var(--text-muted);">問題データを読み込むと一覧が表示されます。</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // ==================== ストレージキー ====================
+    const STORAGE_KEYS = {
+      BULK_SETTINGS: 'quiz_bgm_bulk_settings_v1',
+      ITEM_OVERRIDES: 'quiz_bgm_item_overrides_v1',
+      URL_HISTORY: 'quiz_bgm_url_history_v1',
+      PLAYER_PREFS: 'quiz_bgm_player_prefs_v1'
+    };
+
+    // ==================== 状態管理 ====================
+    let workbook = null;
+    let rawRows = [];
+    let quizList = [];
+    let playOrder = [];
+    let currentIndex = 0;
+
+    let isPlaying = false;
+    let isPaused = false;
+    let timerId = null;
+    let playSessionId = 0;
+    let sleepEndTime = null;
+    let sleepCheckInterval = null;
+
+    // 永続データ
+    let bulkSettings = {
+      stripParen: true,
+      stripBracket: true,
+      normalizeSymbols: true,
+      dictText: '何人=なにじん\n日本一=にほんいち'
+    };
+
+    let itemOverrides = {};
+    let urlHistory = [];
+
+    // ==================== DOM取得 ====================
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const tabPanels = document.querySelectorAll('.tab-panel');
+    const currentSourceLabel = document.getElementById('currentSourceLabel');
+    const tabItemCount = document.getElementById('tabItemCount');
+
+    const dropZone = document.getElementById('dropZone');
+    const fileInput = document.getElementById('fileInput');
+    const gsheetUrlInput = document.getElementById('gsheetUrlInput');
+    const loadGsheetBtn = document.getElementById('loadGsheetBtn');
+    const historyRow = document.getElementById('historyRow');
+    const urlHistorySelect = document.getElementById('urlHistorySelect');
+    const loadHistoryBtn = document.getElementById('loadHistoryBtn');
+    const loadStatusMsg = document.getElementById('loadStatusMsg');
+
+    const mappingSection = document.getElementById('mappingSection');
+    const sheetSelectField = document.getElementById('sheetSelectField');
+    const sheetSelect = document.getElementById('sheetSelect');
+    const questionColSelect = document.getElementById('questionColSelect');
+    const answerColSelect = document.getElementById('answerColSelect');
+    const qReadingColSelect = document.getElementById('qReadingColSelect');
+    const aReadingColSelect = document.getElementById('aReadingColSelect');
+    const hasHeaderCheck = document.getElementById('hasHeaderCheck');
+    const previewTable = document.getElementById('previewTable');
+    const loadedCountText = document.getElementById('loadedCountText');
+
+    const voiceSelect = document.getElementById('voiceSelect');
+    const rateInput = document.getElementById('rateInput');
+    const rateVal = document.getElementById('rateVal');
+    const thinkingTimeInput = document.getElementById('thinkingTimeInput');
+    const intervalTimeInput = document.getElementById('intervalTimeInput');
+    const rangeStartInput = document.getElementById('rangeStartInput');
+    const rangeEndInput = document.getElementById('rangeEndInput');
+    const sleepMinutesInput = document.getElementById('sleepMinutesInput');
+    const sleepTimerDisplay = document.getElementById('sleepTimerDisplay');
+    const shuffleCheck = document.getElementById('shuffleCheck');
+    const loopCheck = document.getElementById('loopCheck');
+
+    const progressText = document.getElementById('progressText');
+    const phaseBadge = document.getElementById('phaseBadge');
+    const displayQuestion = document.getElementById('displayQuestion');
+    const displayReadingSub = document.getElementById('displayReadingSub');
+    const displayAnswer = document.getElementById('displayAnswer');
+
+    const playBtn = document.getElementById('playBtn');
+    const pauseBtn = document.getElementById('pauseBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const prevBtn = document.getElementById('prevBtn');
+    const nextBtn = document.getElementById('nextBtn');
+    const quickEditToggleBtn = document.getElementById('quickEditToggleBtn');
+    const quickEditBox = document.getElementById('quickEditBox');
+    const qeQuestionReading = document.getElementById('qeQuestionReading');
+    const qeAnswerReading = document.getElementById('qeAnswerReading');
+    const qeSaveBtn = document.getElementById('qeSaveBtn');
+    const qeCloseBtn = document.getElementById('qeCloseBtn');
+
+    // 一括設定DOM
+    const stripParenCheck = document.getElementById('stripParenCheck');
+    const stripBracketCheck = document.getElementById('stripBracketCheck');
+    const normalizeSymbolsCheck = document.getElementById('normalizeSymbolsCheck');
+    const bulkDictTextarea = document.getElementById('bulkDictTextarea');
+    const saveBulkDictBtn = document.getElementById('saveBulkDictBtn');
+    const bulkSaveStatus = document.getElementById('bulkSaveStatus');
+
+    // 個別設定DOM
+    const exportCsvBtn = document.getElementById('exportCsvBtn');
+    const clearItemOverridesBtn = document.getElementById('clearItemOverridesBtn');
+    const itemSearchInput = document.getElementById('itemSearchInput');
+    const itemFilterSelect = document.getElementById('itemFilterSelect');
+    const itemListBody = document.getElementById('itemListBody');
+
+    // ==================== 初期化処理 ====================
+    function loadSavedStorage() {
+      try {
+        const savedBulk = localStorage.getItem(STORAGE_KEYS.BULK_SETTINGS);
+        if (savedBulk) bulkSettings = { ...bulkSettings, ...JSON.parse(savedBulk) };
+
+        const savedOverrides = localStorage.getItem(STORAGE_KEYS.ITEM_OVERRIDES);
+        if (savedOverrides) itemOverrides = JSON.parse(savedOverrides);
+
+        const savedUrls = localStorage.getItem(STORAGE_KEYS.URL_HISTORY);
+        if (savedUrls) urlHistory = JSON.parse(savedUrls);
+
+        const savedPrefs = localStorage.getItem(STORAGE_KEYS.PLAYER_PREFS);
+        if (savedPrefs) {
+          const prefs = JSON.parse(savedPrefs);
+          if (prefs.rate) { rateInput.value = prefs.rate; rateVal.textContent = Number(prefs.rate).toFixed(1); }
+          if (prefs.thinkingTime !== undefined) thinkingTimeInput.value = prefs.thinkingTime;
+          if (prefs.intervalTime !== undefined) intervalTimeInput.value = prefs.intervalTime;
+          if (prefs.shuffle !== undefined) shuffleCheck.checked = prefs.shuffle;
+          if (prefs.loop !== undefined) loopCheck.checked = prefs.loop;
+        }
+      } catch (e) {
+        console.warn('Storage load error:', e);
+      }
+
+      stripParenCheck.checked = bulkSettings.stripParen;
+      stripBracketCheck.checked = bulkSettings.stripBracket;
+      normalizeSymbolsCheck.checked = bulkSettings.normalizeSymbols;
+      bulkDictTextarea.value = bulkSettings.dictText;
+      renderUrlHistory();
+    }
+
+    function savePlayerPrefs() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.PLAYER_PREFS, JSON.stringify({
+          rate: rateInput.value,
+          thinkingTime: thinkingTimeInput.value,
+          intervalTime: intervalTimeInput.value,
+          shuffle: shuffleCheck.checked,
+          loop: loopCheck.checked
+        }));
+      } catch (e) {}
+    }
+
+    function saveItemOverridesToStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEYS.ITEM_OVERRIDES, JSON.stringify(itemOverrides));
+      } catch (e) {}
+    }
+
+    // タブ切り替え
+    function switchTab(targetTabId) {
+      tabBtns.forEach(b => {
+        b.classList.toggle('active', b.dataset.tab === targetTabId);
+      });
+      tabPanels.forEach(p => {
+        p.classList.toggle('active', p.id === targetTabId);
+      });
+      if (targetTabId === 'tab-items') {
+        renderItemList();
+      }
+    }
+
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => switchTab(btn.dataset.tab));
+    });
+
+    // 音声一覧の取得
+    function populateVoices() {
+      const voices = speechSynthesis.getVoices();
+      const jaVoices = voices.filter(v => v.lang.includes('ja') || v.lang.includes('JP'));
+      const targetVoices = jaVoices.length > 0 ? jaVoices : voices;
+      const prevVal = voiceSelect.value;
+
+      voiceSelect.innerHTML = '';
+      targetVoices.forEach(voice => {
+        const option = document.createElement('option');
+        option.value = voice.name;
+        option.textContent = `${voice.name} (${voice.lang})`;
+        if (voice.name === prevVal || (!prevVal && voice.default)) option.selected = true;
+        voiceSelect.appendChild(option);
+      });
+    }
+    populateVoices();
+    if (speechSynthesis.onvoiceschanged !== undefined) {
+      speechSynthesis.onvoiceschanged = populateVoices;
+    }
+
+    rateInput.addEventListener('input', () => {
+      rateVal.textContent = Number(rateInput.value).toFixed(1);
+      savePlayerPrefs();
+    });
+    thinkingTimeInput.addEventListener('change', savePlayerPrefs);
+    intervalTimeInput.addEventListener('change', savePlayerPrefs);
+    loopCheck.addEventListener('change', savePlayerPrefs);
+
+    // ==================== データ読み込み処理 ====================
+    function showLoadStatus(msg, isError = false) {
+      loadStatusMsg.textContent = msg;
+      loadStatusMsg.classList.remove('hidden', 'error');
+      if (isError) loadStatusMsg.classList.add('error');
+    }
+
+    // ローカルファイル
+    dropZone.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('dragover', (e) => { e.preventDefault(); dropZone.classList.add('dragover'); });
+    dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('dragover');
+      if (e.dataTransfer.files.length > 0) handleLocalFile(e.dataTransfer.files[0]);
+    });
+    fileInput.addEventListener('change', (e) => {
+      if (e.target.files.length > 0) handleLocalFile(e.target.files[0]);
+    });
+
+    function handleLocalFile(file) {
+      stopPlayback();
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        try {
+          const data = new Uint8Array(e.target.result);
+          workbook = XLSX.read(data, { type: 'array' });
+          currentSourceLabel.textContent = `ファイル: ${file.name}`;
+          showLoadStatus(`「${file.name}」を読み込みました。`);
+          initWorkbookSheets();
+        } catch (err) {
+          showLoadStatus('ファイルの解析に失敗しました。形式を確認してください。', true);
+        }
+      };
+      reader.readAsArrayBuffer(file);
+    }
+
+    // GoogleスプレッドシートURL読み込み
+    function extractSpreadsheetId(url) {
+      const match = url.match(/\/spreadsheets\/d\/([a-zA-Z0-9-_]+)/);
+      return match ? match[1] : null;
+    }
+
+    function addUrlHistory(url, title) {
+      urlHistory = urlHistory.filter(item => item.url !== url);
+      urlHistory.unshift({ url, title: title || url, date: new Date().toLocaleDateString() });
+      if (urlHistory.length > 10) urlHistory.pop();
+      try {
+        localStorage.setItem(STORAGE_KEYS.URL_HISTORY, JSON.stringify(urlHistory));
+      } catch (e) {}
+      renderUrlHistory();
+    }
+
+    function renderUrlHistory() {
+      if (urlHistory.length === 0) {
+        historyRow.style.display = 'none';
+        return;
+      }
+      historyRow.style.display = 'flex';
+      urlHistorySelect.innerHTML = '';
+      urlHistory.forEach(item => {
+        const opt = document.createElement('option');
+        opt.value = item.url;
+        opt.textContent = `${item.title} (${item.date})`;
+        urlHistorySelect.appendChild(opt);
+      });
+    }
+
+    loadHistoryBtn.addEventListener('click', () => {
+      if (urlHistorySelect.value) {
+        gsheetUrlInput.value = urlHistorySelect.value;
+        loadFromGoogleSheet(urlHistorySelect.value);
+      }
+    });
+
+    loadGsheetBtn.addEventListener('click', () => {
+      const url = gsheetUrlInput.value.trim();
+      if (!url) {
+        showLoadStatus('スプレッドシートのURLを入力してください。', true);
+        return;
+      }
+      loadFromGoogleSheet(url);
+    });
+
+    async function loadFromGoogleSheet(url) {
+      stopPlayback();
+      const sheetId = extractSpreadsheetId(url);
+      if (!sheetId) {
+        showLoadStatus('有効なGoogleスプレッドシートのURLではありません。', true);
+        return;
+      }
+
+      showLoadStatus('スプレッドシートからデータを取得中...');
+      loadGsheetBtn.disabled = true;
+
+      try {
+        const exportUrl = `https://docs.google.com/spreadsheets/d/${sheetId}/export?format=xlsx`;
+        const response = await fetch(exportUrl);
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        const arrayBuffer = await response.arrayBuffer();
+        workbook = XLSX.read(new Uint8Array(arrayBuffer), { type: 'array' });
+
+        const label = `スプシID: ${sheetId.slice(0, 12)}...`;
+        currentSourceLabel.textContent = label;
+        addUrlHistory(url, `スプレッドシート (${workbook.SheetNames[0]})`);
+        showLoadStatus('スプレッドシートの読み込みが完了しました。');
+        initWorkbookSheets();
+      } catch (err) {
+        showLoadStatus('読み込みに失敗しました。共有設定が「リンクを知っている全員（閲覧者）」になっているか確認してください。', true);
+      } finally {
+        loadGsheetBtn.disabled = false;
+      }
+    }
+
+    function initWorkbookSheets() {
+      sheetSelect.innerHTML = '';
+      workbook.SheetNames.forEach(name => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        sheetSelect.appendChild(opt);
+      });
+
+      sheetSelectField.style.display = workbook.SheetNames.length > 1 ? 'flex' : 'none';
+      loadSheet(workbook.SheetNames[0]);
+      mappingSection.classList.remove('hidden');
+    }
+
+    sheetSelect.addEventListener('change', () => {
+      stopPlayback();
+      loadSheet(sheetSelect.value);
+    });
+
+    function getExcelColName(index) {
+      let name = '';
+      let n = index;
+      while (n >= 0) {
+        name = String.fromCharCode((n % 26) + 65) + name;
+        n = Math.floor(n / 26) - 1;
+      }
+      return name;
+    }
+
+    function loadSheet(sheetName) {
+      const sheet = workbook.Sheets[sheetName];
+      rawRows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+
+      let maxCols = 0;
+      rawRows.forEach(row => { if (row.length > maxCols) maxCols = row.length; });
+
+      const selects = [questionColSelect, answerColSelect, qReadingColSelect, aReadingColSelect];
+      selects.forEach(sel => sel.innerHTML = '');
+
+      [qReadingColSelect, aReadingColSelect].forEach(sel => {
+        const noneOpt = document.createElement('option');
+        noneOpt.value = '-1';
+        noneOpt.textContent = '（指定なし）';
+        sel.appendChild(noneOpt);
+      });
+
+      const firstRow = rawRows[0] || [];
+      for (let c = 0; c < maxCols; c++) {
+        const colLetter = getExcelColName(c);
+        const sample = firstRow[c] !== undefined && firstRow[c] !== '' ? ` (${String(firstRow[c]).slice(0, 14)})` : '';
+        const label = `${colLetter}列${sample}`;
+
+        selects.forEach(sel => {
+          const opt = document.createElement('option');
+          opt.value = String(c);
+          opt.textContent = label;
+          sel.appendChild(opt);
+        });
+      }
+
+      let guessedQ = 0;
+      let guessedA = maxCols > 1 ? 1 : 0;
+      let guessedQR = -1;
+      let guessedAR = -1;
+
+      firstRow.forEach((cell, idx) => {
+        const t = String(cell);
+        if (/問題読み|問題ふりがな|読み.*問/i.test(t)) guessedQR = idx;
+        else if (/答.*読み|答.*ふりがな|解.*読み/i.test(t)) guessedAR = idx;
+        else if (/問題|問|question|^q$/i.test(t)) guessedQ = idx;
+        else if (/答|解|answer|^a$/i.test(t)) guessedA = idx;
+      });
+
+      if (guessedQ === guessedA && maxCols > 1) guessedA = guessedQ === 0 ? 1 : 0;
+
+      questionColSelect.value = String(guessedQ);
+      answerColSelect.value = String(guessedA);
+      qReadingColSelect.value = String(guessedQR);
+      aReadingColSelect.value = String(guessedAR);
+
+      updateQuizData();
+    }
+
+    [questionColSelect, answerColSelect, qReadingColSelect, aReadingColSelect, hasHeaderCheck].forEach(el => {
+      el.addEventListener('change', () => {
+        stopPlayback();
+        updateQuizData();
+      });
+    });
+
+    function getItemKey(q, a) {
+      return `${q}|||${a}`;
+    }
+
+    function updateQuizData() {
+      const qCol = parseInt(questionColSelect.value, 10);
+      const aCol = parseInt(answerColSelect.value, 10);
+      const qrCol = parseInt(qReadingColSelect.value, 10);
+      const arCol = parseInt(aReadingColSelect.value, 10);
+      const skipHeader = hasHeaderCheck.checked;
+
+      renderPreview(qCol, aCol, qrCol, arCol, skipHeader);
+
+      quizList = [];
+      const startRow = skipHeader ? 1 : 0;
+      for (let r = startRow; r < rawRows.length; r++) {
+        const row = rawRows[r];
+        const qText = row[qCol] !== undefined ? String(row[qCol]).trim() : '';
+        const aText = row[aCol] !== undefined ? String(row[aCol]).trim() : '';
+        const qrText = (qrCol >= 0 && row[qrCol] !== undefined) ? String(row[qrCol]).trim() : '';
+        const arText = (arCol >= 0 && row[arCol] !== undefined) ? String(row[arCol]).trim() : '';
+
+        if (qText !== '' || aText !== '') {
+          quizList.push({
+            index: quizList.length,
+            rowNumber: r + 1,
+            key: getItemKey(qText, aText),
+            question: qText,
+            answer: aText,
+            qReadingColVal: qrText,
+            aReadingColVal: arText
+          });
+        }
+      }
+
+      tabItemCount.textContent = quizList.length;
+      exportCsvBtn.disabled = quizList.length === 0;
+      refreshActivePool();
+      renderItemList();
+    }
+
+    function refreshActivePool() {
+      const activeCount = quizList.filter(item => !(itemOverrides[item.key]?.excluded)).length;
+      loadedCountText.textContent = `総問題数: ${quizList.length} 問 / 有効（出題対象）: ${activeCount} 問`;
+
+      rangeStartInput.value = 1;
+      rangeStartInput.max = Math.max(1, activeCount);
+      rangeEndInput.value = Math.max(1, activeCount);
+      rangeEndInput.max = Math.max(1, activeCount);
+
+      buildPlayOrder();
+      updateControlsState();
+    }
+
+    function renderPreview(qCol, aCol, qrCol, arCol, skipHeader) {
+      previewTable.innerHTML = '';
+      if (rawRows.length === 0) return;
+
+      let maxCols = 0;
+      rawRows.slice(0, 6).forEach(r => { if (r.length > maxCols) maxCols = r.length; });
+
+      const thead = document.createElement('thead');
+      const trHead = document.createElement('tr');
+      for (let c = 0; c < maxCols; c++) {
+        const th = document.createElement('th');
+        let role = '';
+        if (c === qCol) role = ' [問題文]';
+        if (c === aCol) role = ' [答え]';
+        if (c === qrCol) role = ' [問題読み]';
+        if (c === arCol) role = ' [答え読み]';
+        th.textContent = `${getExcelColName(c)}列${role}`;
+        if (role) {
+          th.style.backgroundColor = '#dbeafe';
+          th.style.color = '#1e40af';
+        }
+        trHead.appendChild(th);
+      }
+      thead.appendChild(trHead);
+      previewTable.appendChild(thead);
+
+      const tbody = document.createElement('tbody');
+      rawRows.slice(0, 5).forEach((row, rIdx) => {
+        const tr = document.createElement('tr');
+        if (skipHeader && rIdx === 0) {
+          tr.style.opacity = '0.45';
+          tr.style.textDecoration = 'line-through';
+        }
+        for (let c = 0; c < maxCols; c++) {
+          const td = document.createElement('td');
+          td.textContent = row[c] !== undefined ? String(row[c]) : '';
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      });
+      previewTable.appendChild(tbody);
+    }
+
+    // ==================== テキスト整形・読み上げ文字列解決 ====================
+    function parseBulkDictionary() {
+      const rules = [];
+      const lines = (bulkSettings.dictText || '').split(/\r?\n/);
+      for (const line of lines) {
+        const trimmed = line.trim();
+        if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('//')) continue;
+        const sepIdx = trimmed.indexOf('=') !== -1 ? trimmed.indexOf('=') : trimmed.indexOf(',');
+        if (sepIdx > 0) {
+          const from = trimmed.slice(0, sepIdx).trim();
+          const to = trimmed.slice(sepIdx + 1).trim();
+          if (from) rules.push({ from, to });
+        }
+      }
+      rules.sort((a, b) => b.from.length - a.from.length);
+      return rules;
+    }
+
+    function applyBulkTextRules(rawText) {
+      if (!rawText) return '';
+      let text = String(rawText);
+
+      if (bulkSettings.stripParen) {
+        text = text.replace(/（[^）]*）/g, '').replace(/\([^)]*\)/g, '');
+      }
+      if (bulkSettings.stripBracket) {
+        text = text.replace(/【[^】]*】/g, '').replace(/\[[^\]]*\]/g, '').replace(/［[^］]*］/g, '');
+      }
+      if (bulkSettings.normalizeSymbols) {
+        text = text.replace(/https?:\/\/\S+/g, '').replace(/[※★☆◆◇■□▲△▼▽●○]/g, ' ');
+      }
+
+      const rules = parseBulkDictionary();
+      for (const rule of rules) {
+        text = text.split(rule.from).join(rule.to);
+      }
+
+      return text.replace(/\s+/g, ' ').trim();
+    }
+
+    function getSpeakableContent(item) {
+      const ov = itemOverrides[item.key] || {};
+
+      let qSpeak = '';
+      let qSource = '通常';
+      if (ov.qReading && ov.qReading.trim() !== '') {
+        qSpeak = ov.qReading.trim();
+        qSource = '個別設定';
+      } else if (item.qReadingColVal) {
+        qSpeak = item.qReadingColVal;
+        qSource = '読み列';
+      } else {
+        qSpeak = applyBulkTextRules(item.question);
+      }
+
+      let aSpeak = '';
+      let aSource = '通常';
+      if (ov.aReading && ov.aReading.trim() !== '') {
+        aSpeak = ov.aReading.trim();
+        aSource = '個別設定';
+      } else if (item.aReadingColVal) {
+        aSpeak = item.aReadingColVal;
+        aSource = '読み列';
+      } else {
+        aSpeak = applyBulkTextRules(item.answer);
+      }
+
+      const customThink = (ov.thinkingTime !== undefined && ov.thinkingTime !== '')
+        ? parseFloat(ov.thinkingTime)
+        : null;
+
+      return { qSpeak, aSpeak, qSource, aSource, customThink };
+    }
+
+    // ==================== 一括設定イベント ====================
+    saveBulkDictBtn.addEventListener('click', () => {
+      bulkSettings.stripParen = stripParenCheck.checked;
+      bulkSettings.stripBracket = stripBracketCheck.checked;
+      bulkSettings.normalizeSymbols = normalizeSymbolsCheck.checked;
+      bulkSettings.dictText = bulkDictTextarea.value;
+      try {
+        localStorage.setItem(STORAGE_KEYS.BULK_SETTINGS, JSON.stringify(bulkSettings));
+        bulkSaveStatus.textContent = '保存しました。次回読み上げから即座に反映されます。';
+        setTimeout(() => { bulkSaveStatus.textContent = ''; }, 3000);
+      } catch (e) {
+        bulkSaveStatus.textContent = '保存に失敗しました。';
+      }
+      updateDisplayIdle();
+    });
+
+    // ==================== 再生リスト構築・プレイヤー制御 ====================
+    function buildPlayOrder() {
+      const activeItems = quizList.filter(item => !(itemOverrides[item.key]?.excluded));
+      const start = Math.max(1, parseInt(rangeStartInput.value, 10) || 1);
+      const end = Math.min(activeItems.length, parseInt(rangeEndInput.value, 10) || activeItems.length);
+
+      let selected = [];
+      for (let i = start - 1; i < end; i++) {
+        if (activeItems[i]) selected.push(activeItems[i].index);
+      }
+
+      if (shuffleCheck.checked) {
+        for (let i = selected.length - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          [selected[i], selected[j]] = [selected[j], selected[i]];
+        }
+      }
+
+      playOrder = selected;
+      currentIndex = 0;
+      updateDisplayIdle();
+    }
+
+    rangeStartInput.addEventListener('change', () => { stopPlayback(); buildPlayOrder(); });
+    rangeEndInput.addEventListener('change', () => { stopPlayback(); buildPlayOrder(); });
+    shuffleCheck.addEventListener('change', () => { savePlayerPrefs(); stopPlayback(); buildPlayOrder(); });
+
+    function updateDisplayIdle() {
+      if (playOrder.length === 0) {
+        progressText.textContent = '0 / 0 問目';
+        displayQuestion.textContent = quizList.length > 0 ? '有効な問題がありません（範囲または除外設定を確認してください）。' : '問題データを読み込んで「再生」を押してください。';
+        displayReadingSub.textContent = '';
+        displayAnswer.textContent = '';
+      } else {
+        const item = quizList[playOrder[currentIndex]];
+        const speakable = getSpeakableContent(item);
+        progressText.textContent = `${currentIndex + 1} / ${playOrder.length} 問目 (元データ ${item.rowNumber}行目)`;
+        displayQuestion.textContent = item.question;
+        displayReadingSub.textContent = speakable.qSpeak !== item.question ? `読み: ${speakable.qSpeak}` : '';
+        displayAnswer.textContent = '';
+      }
+      setPhase('待機中', false);
+    }
+
+    function setPhase(text, active) {
+      phaseBadge.textContent = text;
+      if (active) phaseBadge.classList.add('active');
+      else phaseBadge.classList.remove('active');
+    }
+
+    function updateControlsState() {
+      const hasData = playOrder.length > 0;
+      playBtn.disabled = !hasData || (isPlaying && !isPaused);
+      pauseBtn.disabled = !isPlaying || isPaused;
+      stopBtn.disabled = !isPlaying && !isPaused;
+      prevBtn.disabled = !hasData;
+      nextBtn.disabled = !hasData;
+      quickEditToggleBtn.disabled = !hasData;
+    }
+
+    function speakText(text, sessionId) {
+      return new Promise((resolve) => {
+        if (sessionId !== playSessionId || !text) {
+          resolve();
+          return;
+        }
+        const utterance = new SpeechSynthesisUtterance(text);
+        const voices = speechSynthesis.getVoices();
+        const selectedVoice = voices.find(v => v.name === voiceSelect.value);
+        if (selectedVoice) utterance.voice = selectedVoice;
+        utterance.rate = parseFloat(rateInput.value) || 1.0;
+
+        utterance.onend = () => resolve();
+        utterance.onerror = () => resolve();
+        speechSynthesis.speak(utterance);
+      });
+    }
+
+    function waitMs(ms, sessionId) {
+      return new Promise((resolve) => {
+        if (sessionId !== playSessionId || ms <= 0) {
+          resolve();
+          return;
+        }
+        timerId = setTimeout(() => {
+          timerId = null;
+          resolve();
+        }, ms);
+      });
+    }
+
+    function startSleepTimerIfNeeded() {
+      clearInterval(sleepCheckInterval);
+      sleepEndTime = null;
+      sleepTimerDisplay.textContent = '';
+
+      const mins = parseInt(sleepMinutesInput.value, 10) || 0;
+      if (mins <= 0) return;
+
+      sleepEndTime = Date.now() + mins * 60 * 1000;
+      sleepCheckInterval = setInterval(() => {
+        if (!isPlaying) {
+          clearInterval(sleepCheckInterval);
+          sleepTimerDisplay.textContent = '';
+          return;
+        }
+        const remainMs = sleepEndTime - Date.now();
+        if (remainMs <= 0) {
+          clearInterval(sleepCheckInterval);
+          sleepTimerDisplay.textContent = 'スリープタイマーにより停止しました';
+          stopPlayback();
+        } else {
+          const rMin = Math.floor(remainMs / 60000);
+          const rSec = Math.floor((remainMs % 60000) / 1000);
+          sleepTimerDisplay.textContent = `自動停止まで残り ${rMin}:${String(rSec).padStart(2, '0')}`;
+        }
+      }, 1000);
+    }
+
+    async function runQuizLoop(sessionId) {
+      while (sessionId === playSessionId && isPlaying) {
+        if (currentIndex >= playOrder.length) {
+          if (loopCheck.checked) {
+            if (shuffleCheck.checked) buildPlayOrder();
+            currentIndex = 0;
+          } else {
+            stopPlayback();
+            return;
+          }
+        }
+
+        const item = quizList[playOrder[currentIndex]];
+        const speakable = getSpeakableContent(item);
+
+        progressText.textContent = `${currentIndex + 1} / ${playOrder.length} 問目 (元データ ${item.rowNumber}行目)`;
+        displayQuestion.textContent = item.question;
+        displayReadingSub.textContent = speakable.qSpeak !== item.question ? `読み: ${speakable.qSpeak}` : '';
+        displayAnswer.textContent = '';
+
+        // 1. 「問題。」
+        setPhase('出題中', true);
+        await speakText('問題。', sessionId);
+        if (sessionId !== playSessionId) return;
+
+        // 2. 問題文
+        await speakText(speakable.qSpeak, sessionId);
+        if (sessionId !== playSessionId) return;
+
+        // 3. シンキングタイム
+        const thinkSec = speakable.customThink !== null ? speakable.customThink : (parseFloat(thinkingTimeInput.value) || 0);
+        if (thinkSec > 0) {
+          setPhase(`シンキングタイム (${thinkSec}秒)`, true);
+          await waitMs(thinkSec * 1000, sessionId);
+          if (sessionId !== playSessionId) return;
+        }
+
+        // 4. 「正解は、〇〇。」
+        setPhase('解答読み上げ', true);
+        const ansReadingNote = speakable.aSpeak !== item.answer ? ` （読み: ${speakable.aSpeak}）` : '';
+        displayAnswer.textContent = `正解：${item.answer}${ansReadingNote}`;
+        await speakText(`正解は、${speakable.aSpeak}。`, sessionId);
+        if (sessionId !== playSessionId) return;
+
+        // 5. 次の問題への間隔
+        const intervalSec = parseFloat(intervalTimeInput.value) || 0;
+        if (intervalSec > 0) {
+          setPhase('次の問題へ移動中', false);
+          await waitMs(intervalSec * 1000, sessionId);
+          if (sessionId !== playSessionId) return;
+        }
+
+        currentIndex++;
+      }
+    }
+
+    function startPlayback() {
+      if (playOrder.length === 0) return;
+
+      if (isPaused) {
+        isPaused = false;
+        isPlaying = true;
+        speechSynthesis.resume();
+        updateControlsState();
+        return;
+      }
+
+      speechSynthesis.cancel();
+      clearTimeout(timerId);
+      playSessionId++;
+      isPlaying = true;
+      isPaused = false;
+      updateControlsState();
+      startSleepTimerIfNeeded();
+      runQuizLoop(playSessionId);
+    }
+
+    function pausePlayback() {
+      if (!isPlaying || isPaused) return;
+      isPaused = true;
+      speechSynthesis.pause();
+      setPhase('一時停止中', false);
+      updateControlsState();
+    }
+
+    function stopPlayback() {
+      playSessionId++;
+      isPlaying = false;
+      isPaused = false;
+      speechSynthesis.cancel();
+      clearTimeout(timerId);
+      timerId = null;
+      clearInterval(sleepCheckInterval);
+      updateDisplayIdle();
+      updateControlsState();
+    }
+
+    playBtn.addEventListener('click', startPlayback);
+    pauseBtn.addEventListener('click', pausePlayback);
+    stopBtn.addEventListener('click', stopPlayback);
+
+    prevBtn.addEventListener('click', () => {
+      if (playOrder.length === 0) return;
+      const wasPlaying = isPlaying;
+      stopPlayback();
+      currentIndex = (currentIndex - 1 + playOrder.length) % playOrder.length;
+      updateDisplayIdle();
+      if (wasPlaying) startPlayback();
+    });
+
+    nextBtn.addEventListener('click', () => {
+      if (playOrder.length === 0) return;
+      const wasPlaying = isPlaying;
+      stopPlayback();
+      currentIndex = (currentIndex + 1) % playOrder.length;
+      updateDisplayIdle();
+      if (wasPlaying) startPlayback();
+    });
+
+    // ==================== クイック編集パネル ====================
+    quickEditToggleBtn.addEventListener('click', () => {
+      if (playOrder.length === 0) return;
+      const item = quizList[playOrder[currentIndex]];
+      const ov = itemOverrides[item.key] || {};
+      qeQuestionReading.value = ov.qReading || '';
+      qeAnswerReading.value = ov.aReading || '';
+      quickEditBox.classList.remove('hidden');
+    });
+
+    qeCloseBtn.addEventListener('click', () => {
+      quickEditBox.classList.add('hidden');
+    });
+
+    qeSaveBtn.addEventListener('click', () => {
+      if (playOrder.length === 0) return;
+      const item = quizList[playOrder[currentIndex]];
+      if (!itemOverrides[item.key]) itemOverrides[item.key] = {};
+      itemOverrides[item.key].qReading = qeQuestionReading.value.trim();
+      itemOverrides[item.key].aReading = qeAnswerReading.value.trim();
+      saveItemOverridesToStorage();
+
+      const wasPlaying = isPlaying;
+      stopPlayback();
+      updateDisplayIdle();
+      if (wasPlaying) startPlayback();
+    });
+
+    // ==================== タブ3: 問題一覧・個別設定 ====================
+    function renderItemList() {
+      if (quizList.length === 0) {
+        itemListBody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: var(--text-muted);">問題データを読み込むと一覧が表示されます。</td></tr>';
+        return;
+      }
+
+      const keyword = itemSearchInput.value.trim().toLowerCase();
+      const filterMode = itemFilterSelect.value;
+
+      const filtered = quizList.filter(item => {
+        const ov = itemOverrides[item.key] || {};
+        const isCustomized = Boolean(ov.qReading || ov.aReading || (ov.thinkingTime !== undefined && ov.thinkingTime !== ''));
+        const isExcluded = Boolean(ov.excluded);
+
+        if (filterMode === 'customized' && !isCustomized) return false;
+        if (filterMode === 'excluded' && !isExcluded) return false;
+
+        if (keyword) {
+          const target = `${item.question} ${item.answer} ${ov.qReading || ''} ${ov.aReading || ''}`.toLowerCase();
+          if (!target.includes(keyword)) return false;
+        }
+        return true;
+      });
+
+      if (filtered.length === 0) {
+        itemListBody.innerHTML = '<tr><td colspan="6" style="text-align:center; padding: 20px; color: var(--text-muted);">条件に一致する問題がありません。</td></tr>';
+        return;
+      }
+
+      itemListBody.innerHTML = '';
+      filtered.forEach(item => {
+        const ov = itemOverrides[item.key] || {};
+        const tr = document.createElement('tr');
+        if (ov.excluded) tr.classList.add('excluded-row');
+
+        const tdNo = document.createElement('td');
+        tdNo.textContent = item.index + 1;
+        tr.appendChild(tdNo);
+
+        const tdEnable = document.createElement('td');
+        tdEnable.style.textAlign = 'center';
+        const chk = document.createElement('input');
+        chk.type = 'checkbox';
+        chk.checked = !ov.excluded;
+        chk.addEventListener('change', () => {
+          if (!itemOverrides[item.key]) itemOverrides[item.key] = {};
+          itemOverrides[item.key].excluded = !chk.checked;
+          saveItemOverridesToStorage();
+          tr.classList.toggle('excluded-row', !chk.checked);
+          stopPlayback();
+          refreshActivePool();
+        });
+        tdEnable.appendChild(chk);
+        tr.appendChild(tdEnable);
+
+        const tdQ = document.createElement('td');
+        const divQOrig = document.createElement('div');
+        divQOrig.className = 'orig-text';
+        divQOrig.textContent = item.question;
+        if (ov.qReading) {
+          const b = document.createElement('span');
+          b.className = 'badge-custom';
+          b.textContent = '個別読み';
+          divQOrig.appendChild(b);
+        }
+        const inpQR = document.createElement('input');
+        inpQR.type = 'text';
+        inpQR.placeholder = item.qReadingColVal ? `読み列: ${item.qReadingColVal}` : '問題文の個別読み仮名';
+        inpQR.value = ov.qReading || '';
+        inpQR.addEventListener('change', () => {
+          if (!itemOverrides[item.key]) itemOverrides[item.key] = {};
+          itemOverrides[item.key].qReading = inpQR.value.trim();
+          saveItemOverridesToStorage();
+        });
+        tdQ.appendChild(divQOrig);
+        tdQ.appendChild(inpQR);
+        tr.appendChild(tdQ);
+
+        const tdA = document.createElement('td');
+        const divAOrig = document.createElement('div');
+        divAOrig.className = 'orig-text';
+        divAOrig.textContent = item.answer;
+        if (ov.aReading) {
+          const b = document.createElement('span');
+          b.className = 'badge-custom';
+          b.textContent = '個別読み';
+          divAOrig.appendChild(b);
+        }
+        const inpAR = document.createElement('input');
+        inpAR.type = 'text';
+        inpAR.placeholder = item.aReadingColVal ? `読み列: ${item.aReadingColVal}` : '答えの個別読み仮名';
+        inpAR.value = ov.aReading || '';
+        inpAR.addEventListener('change', () => {
+          if (!itemOverrides[item.key]) itemOverrides[item.key] = {};
+          itemOverrides[item.key].aReading = inpAR.value.trim();
+          saveItemOverridesToStorage();
+        });
+        tdA.appendChild(divAOrig);
+        tdA.appendChild(inpAR);
+        tr.appendChild(tdA);
+
+        const tdThink = document.createElement('td');
+        const inpThink = document.createElement('input');
+        inpThink.type = 'number';
+        inpThink.min = '0';
+        inpThink.max = '60';
+        inpThink.step = '0.5';
+        inpThink.placeholder = '共通';
+        inpThink.value = ov.thinkingTime !== undefined ? ov.thinkingTime : '';
+        inpThink.addEventListener('change', () => {
+          if (!itemOverrides[item.key]) itemOverrides[item.key] = {};
+          itemOverrides[item.key].thinkingTime = inpThink.value;
+          saveItemOverridesToStorage();
+        });
+        tdThink.appendChild(inpThink);
+        tr.appendChild(tdThink);
+
+        const tdTest = document.createElement('td');
+        const testBtn = document.createElement('button');
+        testBtn.type = 'button';
+        testBtn.className = 'btn-sm';
+        testBtn.textContent = '試聴';
+        testBtn.addEventListener('click', async () => {
+          stopPlayback();
+          const sp = getSpeakableContent(item);
+          playSessionId++;
+          const sid = playSessionId;
+          await speakText('問題。', sid);
+          await speakText(sp.qSpeak, sid);
+          await waitMs(600, sid);
+          await speakText(`正解は、${sp.aSpeak}。`, sid);
+        });
+        tdTest.appendChild(testBtn);
+        tr.appendChild(tdTest);
+
+        itemListBody.appendChild(tr);
+      });
+    }
+
+    itemSearchInput.addEventListener('input', renderItemList);
+    itemFilterSelect.addEventListener('change', renderItemList);
+
+    clearItemOverridesBtn.addEventListener('click', () => {
+      if (!confirm('保存されているすべての個別読み設定・除外設定をリセットしますか？')) return;
+      itemOverrides = {};
+      saveItemOverridesToStorage();
+      stopPlayback();
+      refreshActivePool();
+      renderItemList();
+    });
+
+    exportCsvBtn.addEventListener('click', () => {
+      if (quizList.length === 0) return;
+      const rows = [['問題文', '答え', '問題読み上げ用', '答え読み上げ用', '個別シンキングタイム', '有効']];
+      quizList.forEach(item => {
+        const ov = itemOverrides[item.key] || {};
+        const sp = getSpeakableContent(item);
+        rows.push([
+          item.question,
+          item.answer,
+          sp.qSpeak,
+          sp.aSpeak,
+          ov.thinkingTime || '',
+          ov.excluded ? '除外' : '有効'
+        ]);
+      });
+
+      const csvContent = rows.map(r => r.map(cell => `"${String(cell).replace(/"/g, '""')}"`).join(',')).join('\r\n');
+      const bom = new Uint8Array([0xEF, 0xBB, 0xBF]);
+      const blob = new Blob([bom, csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'quiz_bgm_customized.csv';
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    // 起動時ロード
+    loadSavedStorage();
+  </script>
+</body>
+</html>
