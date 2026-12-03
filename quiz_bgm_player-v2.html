@@ -588,6 +588,8 @@
           <div class="answer-text" id="displayAnswer"></div>
         </div>
 
+        <audio id="bgAudioPlayer" playsinline style="display:none;"></audio>
+
         <div class="controls">
           <button type="button" class="btn-primary" id="playBtn" disabled>再生</button>
           <button type="button" id="pauseBtn" disabled>一時停止</button>
@@ -776,6 +778,8 @@
     let playSessionId = 0;
     let sleepEndTime = null;
     let sleepCheckInterval = null;
+    let currentAudioUrl = null;
+    let phaseTimers = [];
 
     // 永続データ
     let bulkSettings = {
@@ -831,6 +835,7 @@
     const displayQuestion = document.getElementById('displayQuestion');
     const displayReadingSub = document.getElementById('displayReadingSub');
     const displayAnswer = document.getElementById('displayAnswer');
+    const bgAudioPlayer = document.getElementById('bgAudioPlayer');
 
     const playBtn = document.getElementById('playBtn');
     const pauseBtn = document.getElementById('pauseBtn');
@@ -858,6 +863,325 @@
     const itemSearchInput = document.getElementById('itemSearchInput');
     const itemFilterSelect = document.getElementById('itemFilterSelect');
     const itemListBody = document.getElementById('itemListBody');
+
+    // ==================== 内蔵リアルタイム音声波形（WAV）シンセサイザー ====================
+    const SynthEngine = (() => {
+      const SAMPLE_RATE = 16000;
+
+      // 母音フォルマント周波数 [F1, F2, F3]
+      const VOWELS = {
+        a: [780, 1280, 2600],
+        i: [300, 2250, 3050],
+        u: [350, 1180, 2400],
+        e: [500, 1920, 2650],
+        o: [480, 860, 2450],
+        N: [320, 1050, 2300]
+      };
+
+      const KANA_MAP = {
+        'きゃ':'kya','きゅ':'kyu','きょ':'kyo',
+        'しゃ':'sha','しゅ':'shu','しょ':'sho',
+        'ちゃ':'cha','ちゅ':'chu','ちょ':'cho',
+        'にゃ':'nya','にゅ':'nyu','にょ':'nyo',
+        'ひゃ':'hya','ひゅ':'hyu','ひょ':'hyo',
+        'みゃ':'mya','みゅ':'myu','みょ':'myo',
+        'りゃ':'rya','りゅ':'ryu','りょ':'ryo',
+        'ぎゃ':'gya','ぎゅ':'gyu','ぎょ':'gyo',
+        'じゃ':'ja','じゅ':'ju','じょ':'jo',
+        'びゃ':'bya','びゅ':'byu','びょ':'byo',
+        'ぴゃ':'pya','ぴゅ':'pyu','ぴょ':'pyo',
+        'てぃ':'ti','でぃ':'di','ふぁ':'fa','ふぃ':'fi','ふぇ':'fe','ふぉ':'fo',
+        'うぃ':'wi','うぇ':'we','うぉ':'wo','ゔぁ':'va','ゔぃ':'vi','ゔ':'vu','ゔぇ':'ve','ゔぉ':'vo',
+        'あ':'a','い':'i','う':'u','え':'e','お':'o',
+        'か':'ka','き':'ki','く':'ku','け':'ke','こ':'ko',
+        'さ':'sa','し':'shi','す':'su','せ':'se','そ':'so',
+        'た':'ta','ち':'chi','つ':'tsu','て':'te','と':'to',
+        'な':'na','に':'ni','ぬ':'nu','ね':'ne','の':'no',
+        'は':'ha','ひ':'hi','ふ':'fu','へ':'he','ほ':'ho',
+        'ま':'ma','み':'mi','む':'mu','め':'me','も':'mo',
+        'や':'ya','ゆ':'yu','よ':'yo',
+        'ら':'ra','り':'ri','る':'ru','れ':'re','ろ':'ro',
+        'わ':'wa','を':'o','ん':'N',
+        'が':'ga','ぎ':'gi','ぐ':'gu','げ':'ge','ご':'go',
+        'ざ':'za','じ':'ji','ず':'zu','ぜ':'ze','ぞ':'zo',
+        'だ':'da','ぢ':'ji','づ':'zu','で':'de','ど':'do',
+        'ば':'ba','び':'bi','ぶ':'bu','べ':'be','ぼ':'bo',
+        'ぱ':'pa','ぴ':'pi','ぷ':'pu','ぺ':'pe','ぽ':'po',
+        'ぁ':'a','ぃ':'i','ぅ':'u','ぇ':'e','ぉ':'o',
+        'ゃ':'ya','ゅ':'yu','ょ':'yo','ゎ':'wa'
+      };
+
+      const DIGIT_READ = ['ぜろ','いち','に','さん','よん','ご','ろく','なな','はち','きゅう'];
+      const ALPHA_READ = {
+        a:'えー',b:'びー',c:'しー',d:'でぃー',e:'いー',f:'えふ',g:'じー',h:'えいち',i:'あい',
+        j:'じぇい',k:'けー',l:'える',m:'えむ',n:'えぬ',o:'おー',p:'ぴー',q:'きゅー',r:'あーる',
+        s:'えす',t:'てぃー',u:'ゆー',v:'ぶい',w:'だぶりゅー',x:'えっくす',y:'わい',z:'ぜっと'
+      };
+
+      function normalizeToHiragana(str) {
+        let s = String(str || '').normalize('NFKC');
+        // カタカナをひらがなへ
+        s = s.replace(/[\u30a1-\u30f6]/g, ch => String.fromCharCode(ch.charCodeAt(0) - 0x60));
+        // 数字・英字の簡易かな化
+        s = s.replace(/[0-9]/g, d => DIGIT_READ[parseInt(d, 10)] || '');
+        s = s.replace(/[a-zA-Z]/g, c => ALPHA_READ[c.toLowerCase()] || '');
+        return s;
+      }
+
+      function textToMoras(text) {
+        const hira = normalizeToHiragana(text);
+        const moras = [];
+        let i = 0;
+        while (i < hira.length) {
+          const two = hira.slice(i, i + 2);
+          if (KANA_MAP[two]) {
+            moras.push({ type: 'mora', roma: KANA_MAP[two] });
+            i += 2;
+            continue;
+          }
+          const ch = hira[i];
+          if (ch === 'っ') {
+            moras.push({ type: 'sokuon' });
+          } else if (ch === 'ー') {
+            moras.push({ type: 'chouon' });
+          } else if (ch === '、' || ch === ',' || ch === ' ') {
+            moras.push({ type: 'pause', sec: 0.14 });
+          } else if (ch === '。' || ch === '.' || ch === '！' || ch === '？' || ch === '!' || ch === '?') {
+            moras.push({ type: 'pause', sec: 0.28 });
+          } else if (KANA_MAP[ch]) {
+            moras.push({ type: 'mora', roma: KANA_MAP[ch] });
+          } else if (/[\u4e00-\u9faf]/.test(ch)) {
+            // 未変換漢字が残っている場合は一定の有声リズム音で読み長さを維持
+            moras.push({ type: 'kanji' });
+          }
+          i++;
+        }
+        return moras;
+      }
+
+      function parseRoma(roma) {
+        if (roma === 'N') return { cons: '', vowel: 'N' };
+        const vowelMatch = roma.match(/[aiueo]$/);
+        const vowel = vowelMatch ? vowelMatch[0] : 'a';
+        const cons = roma.slice(0, roma.length - vowel.length);
+        return { cons, vowel };
+      }
+
+      // 2次IIRバンドパスフィルタによるフォルマント合成
+      function renderMorasToSamples(moras, options) {
+        const rate = options.rate || 1.2;
+        const basePitch = options.pitch || 175;
+        const pitchVar = options.pitchVar || 1.0;
+
+        const baseMoraSec = 0.115 / rate;
+        const chunks = [];
+        let lastVowel = 'a';
+        let phase = 0;
+        let randSeed = 12345;
+        function nextNoise() {
+          randSeed = (randSeed * 1664525 + 1013904223) >>> 0;
+          return (randSeed / 0xffffffff) * 2 - 1;
+        }
+
+        const totalMoras = Math.max(1, moras.length);
+
+        moras.forEach((m, idx) => {
+          const progress = idx / totalMoras;
+          // 文末に向かって自然にピッチを少し下げる抑揚
+          const f0 = basePitch * (1.06 - 0.18 * progress * pitchVar);
+
+          if (m.type === 'pause') {
+            const len = Math.floor(SAMPLE_RATE * (m.sec / rate));
+            chunks.push(new Float32Array(len));
+            return;
+          }
+
+          if (m.type === 'sokuon') {
+            const len = Math.floor(SAMPLE_RATE * baseMoraSec * 0.85);
+            chunks.push(new Float32Array(len));
+            return;
+          }
+
+          let vowel = lastVowel;
+          let cons = '';
+          let durSec = baseMoraSec;
+
+          if (m.type === 'chouon') {
+            vowel = lastVowel;
+            durSec = baseMoraSec * 0.9;
+          } else if (m.type === 'kanji') {
+            const pool = ['a', 'i', 'u', 'e', 'o'];
+            vowel = pool[idx % pool.length];
+            cons = 'k';
+            durSec = baseMoraSec * 1.15;
+          } else {
+            const parsed = parseRoma(m.roma);
+            cons = parsed.cons;
+            vowel = parsed.vowel;
+            lastVowel = vowel;
+          }
+
+          const len = Math.max(64, Math.floor(SAMPLE_RATE * durSec));
+          const buf = new Float32Array(len);
+          const formants = VOWELS[vowel] || VOWELS.a;
+
+          // バンドパスフィルタ状態変数
+          let y1_1 = 0, y2_1 = 0;
+          let y1_2 = 0, y2_2 = 0;
+          let y1_3 = 0, y2_3 = 0;
+
+          function calcBiquad(freq, bw) {
+            const w0 = (2 * Math.PI * freq) / SAMPLE_RATE;
+            const r = Math.exp(-Math.PI * bw / SAMPLE_RATE);
+            return {
+              a1: 2 * r * Math.cos(w0),
+              a2: -r * r,
+              gain: (1 - r * r) * 0.5
+            };
+          }
+
+          const f1 = calcBiquad(formants[0], 70);
+          const f2 = calcBiquad(formants[1], 95);
+          const f3 = calcBiquad(formants[2], 130);
+
+          const isUnvoiced = /^(k|s|sh|t|ch|ts|h|f|p)/.test(cons);
+          const isFricative = /^(s|sh|h|f|z|j|ts|ch)/.test(cons);
+          const consSamples = cons ? Math.floor(len * 0.28) : 0;
+
+          for (let n = 0; n < len; n++) {
+            const tNorm = n / len;
+            // エンベロープ（なめらかな立ち上がりと減衰）
+            let env = 1.0;
+            if (tNorm < 0.08) env = tNorm / 0.08;
+            else if (tNorm > 0.82) env = (1 - tNorm) / 0.18;
+
+            // 声帯パルス（ノコギリ波近似）
+            phase += f0 / SAMPLE_RATE;
+            if (phase >= 1) phase -= 1;
+            const glottal = (2 * phase - 1) * 0.55;
+
+            let exc = glottal;
+            if (n < consSamples) {
+              if (isFricative) {
+                exc = nextNoise() * 0.32 + (isUnvoiced ? 0 : glottal * 0.5);
+              } else if (isUnvoiced) {
+                exc = n > consSamples * 0.65 ? nextNoise() * 0.45 : 0.02 * nextNoise();
+              } else {
+                exc = glottal * 0.45;
+              }
+            }
+
+            const o1 = f1.gain * exc + f1.a1 * y1_1 + f1.a2 * y2_1;
+            y2_1 = y1_1; y1_1 = o1;
+
+            const o2 = f2.gain * exc + f2.a1 * y1_2 + f2.a2 * y2_2;
+            y2_2 = y1_2; y1_2 = o2;
+
+            const o3 = f3.gain * exc + f3.a1 * y1_3 + f3.a2 * y2_3;
+            y2_3 = y1_3; y1_3 = o3;
+
+            const sample = (o1 * 1.15 + o2 * 0.65 + o3 * 0.3) * env * 0.85;
+            buf[n] = Math.max(-0.95, Math.min(0.95, sample));
+          }
+
+          chunks.push(buf);
+        });
+
+        let totalSamples = 0;
+        chunks.forEach(c => totalSamples += c.length);
+        const merged = new Float32Array(totalSamples);
+        let offset = 0;
+        chunks.forEach(c => {
+          merged.set(c, offset);
+          offset += c.length;
+        });
+
+        return {
+          samples: merged,
+          durationSec: totalSamples / SAMPLE_RATE
+        };
+      }
+
+      function createSilenceSamples(sec) {
+        const len = Math.max(0, Math.floor(SAMPLE_RATE * sec));
+        return new Float32Array(len);
+      }
+
+      // クイズ1問分の連続WAV（出題＋シンキング無音＋正解＋間隔無音）を一括構築
+      function buildQuestionWavBlob(params) {
+        const preset = params.preset || { pitch: 175, pitchVar: 1.0 };
+        const rate = params.rate || 1.2;
+
+        const introPart = renderMorasToSamples(textToMoras('問題。'), { rate, pitch: preset.pitch, pitchVar: preset.pitchVar });
+        const qPart = renderMorasToSamples(textToMoras(params.qText), { rate, pitch: preset.pitch, pitchVar: preset.pitchVar });
+        const thinkSamples = createSilenceSamples(params.thinkSec || 0);
+        const ansPart = renderMorasToSamples(textToMoras(`正解は、${params.aText}。`), { rate, pitch: preset.pitch, pitchVar: preset.pitchVar });
+        const intervalSamples = createSilenceSamples(params.intervalSec || 0);
+
+        const parts = [
+          introPart.samples,
+          qPart.samples,
+          thinkSamples,
+          ansPart.samples,
+          intervalSamples
+        ];
+
+        let totalLen = 0;
+        parts.forEach(p => totalLen += p.length);
+
+        const buffer = new ArrayBuffer(44 + totalLen * 2);
+        const view = new DataView(buffer);
+
+        function writeStr(off, str) {
+          for (let i = 0; i < str.length; i++) view.setUint8(off + i, str.charCodeAt(i));
+        }
+
+        writeStr(0, 'RIFF');
+        view.setUint32(4, 36 + totalLen * 2, true);
+        writeStr(8, 'WAVE');
+        writeStr(12, 'fmt ');
+        view.setUint32(16, 16, true);
+        view.setUint16(20, 1, true);
+        view.setUint16(22, 1, true);
+        view.setUint32(24, SAMPLE_RATE, true);
+        view.setUint32(28, SAMPLE_RATE * 2, true);
+        view.setUint16(32, 2, true);
+        view.setUint16(34, 16, true);
+        writeStr(36, 'data');
+        view.setUint32(40, totalLen * 2, true);
+
+        let pos = 44;
+        parts.forEach(arr => {
+          for (let i = 0; i < arr.length; i++) {
+            const s = Math.max(-1, Math.min(1, arr[i]));
+            view.setInt16(pos, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+            pos += 2;
+          }
+        });
+
+        const speechDur = introPart.durationSec + qPart.durationSec;
+        const thinkEndSec = speechDur + (params.thinkSec || 0);
+        const ansEndSec = thinkEndSec + ansPart.durationSec;
+
+        return {
+          blob: new Blob([buffer], { type: 'audio/wav' }),
+          timings: {
+            speechDur,
+            thinkEndSec,
+            ansEndSec,
+            totalSec: totalLen / SAMPLE_RATE
+          }
+        };
+      }
+
+      return { buildQuestionWavBlob };
+    })();
+
+    const SYNTH_PRESETS = [
+      { id: 'synth_std', label: 'バックグラウンド対応音声（標準・女性風）', pitch: 210, pitchVar: 1.0 },
+      { id: 'synth_high', label: 'バックグラウンド対応音声（高め・クリア）', pitch: 245, pitchVar: 1.1 },
+      { id: 'synth_low', label: 'バックグラウンド対応音声（低め・男性風）', pitch: 135, pitchVar: 0.9 }
+    ];
 
     // ==================== 初期化処理 ====================
     function loadSavedStorage() {
@@ -926,26 +1250,20 @@
       btn.addEventListener('click', () => switchTab(btn.dataset.tab));
     });
 
-    // 音声一覧の取得
+    // 音声一覧の取得（バックグラウンド対応WAVエンジンを先頭に配置）
     function populateVoices() {
-      const voices = speechSynthesis.getVoices();
-      const jaVoices = voices.filter(v => v.lang.includes('ja') || v.lang.includes('JP'));
-      const targetVoices = jaVoices.length > 0 ? jaVoices : voices;
       const prevVal = voiceSelect.value;
-
       voiceSelect.innerHTML = '';
-      targetVoices.forEach(voice => {
+
+      SYNTH_PRESETS.forEach((p, idx) => {
         const option = document.createElement('option');
-        option.value = voice.name;
-        option.textContent = `${voice.name} (${voice.lang})`;
-        if (voice.name === prevVal || (!prevVal && voice.default)) option.selected = true;
+        option.value = p.id;
+        option.textContent = p.label;
+        if (p.id === prevVal || (!prevVal && idx === 0)) option.selected = true;
         voiceSelect.appendChild(option);
       });
     }
     populateVoices();
-    if (speechSynthesis.onvoiceschanged !== undefined) {
-      speechSynthesis.onvoiceschanged = populateVoices;
-    }
 
     rateInput.addEventListener('input', () => {
       rateVal.textContent = Number(rateInput.value).toFixed(1);
@@ -1348,7 +1666,7 @@
       updateDisplayIdle();
     });
 
-    // ==================== 再生リスト構築・プレイヤー制御 ====================
+    // ==================== 再生リスト構築・プレイヤー制御（HTML5 Audio + Media Session） ====================
     function buildPlayOrder() {
       const activeItems = quizList.filter(item => !(itemOverrides[item.key]?.excluded));
       const start = Math.max(1, parseInt(rangeStartInput.value, 10) || 1);
@@ -1408,34 +1726,110 @@
       quickEditToggleBtn.disabled = !hasData;
     }
 
-    function speakText(text, sessionId) {
-      return new Promise((resolve) => {
-        if (sessionId !== playSessionId || !text) {
-          resolve();
-          return;
-        }
-        const utterance = new SpeechSynthesisUtterance(text);
-        const voices = speechSynthesis.getVoices();
-        const selectedVoice = voices.find(v => v.name === voiceSelect.value);
-        if (selectedVoice) utterance.voice = selectedVoice;
-        utterance.rate = parseFloat(rateInput.value) || 1.0;
-
-        utterance.onend = () => resolve();
-        utterance.onerror = () => resolve();
-        speechSynthesis.speak(utterance);
-      });
+    function clearPhaseTimers() {
+      phaseTimers.forEach(id => clearTimeout(id));
+      phaseTimers = [];
     }
 
-    function waitMs(ms, sessionId) {
+    function revokeCurrentAudio() {
+      if (currentAudioUrl) {
+        URL.revokeObjectURL(currentAudioUrl);
+        currentAudioUrl = null;
+      }
+    }
+
+    function updateMediaSessionMetadata(item) {
+      if (!('mediaSession' in navigator)) return;
+      try {
+        navigator.mediaSession.metadata = new MediaMetadata({
+          title: `第${currentIndex + 1}問: ${item.question.slice(0, 40)}`,
+          artist: 'クイズ問題集 聞き流しプレイヤー',
+          album: currentSourceLabel.textContent || 'クイズ問題集'
+        });
+        navigator.mediaSession.setActionHandler('play', () => startPlayback());
+        navigator.mediaSession.setActionHandler('pause', () => pausePlayback());
+        navigator.mediaSession.setActionHandler('previoustrack', () => prevBtn.click());
+        navigator.mediaSession.setActionHandler('nexttrack', () => nextBtn.click());
+      } catch (e) {}
+    }
+
+    function playSingleQuestionAudio(item, sessionId) {
       return new Promise((resolve) => {
-        if (sessionId !== playSessionId || ms <= 0) {
+        if (sessionId !== playSessionId) {
           resolve();
           return;
         }
-        timerId = setTimeout(() => {
-          timerId = null;
+
+        const speakable = getSpeakableContent(item);
+        const thinkSec = speakable.customThink !== null ? speakable.customThink : (parseFloat(thinkingTimeInput.value) || 0);
+        const intervalSec = parseFloat(intervalTimeInput.value) || 0;
+        const rate = parseFloat(rateInput.value) || 1.2;
+        const preset = SYNTH_PRESETS.find(p => p.id === voiceSelect.value) || SYNTH_PRESETS[0];
+
+        const { blob, timings } = SynthEngine.buildQuestionWavBlob({
+          qText: speakable.qSpeak,
+          aText: speakable.aSpeak,
+          thinkSec,
+          intervalSec,
+          rate,
+          preset
+        });
+
+        revokeCurrentAudio();
+        clearPhaseTimers();
+        currentAudioUrl = URL.createObjectURL(blob);
+
+        progressText.textContent = `${currentIndex + 1} / ${playOrder.length} 問目 (元データ ${item.rowNumber}行目)`;
+        displayQuestion.textContent = item.question;
+        displayReadingSub.textContent = speakable.qSpeak !== item.question ? `読み: ${speakable.qSpeak}` : '';
+        displayAnswer.textContent = '';
+        setPhase('出題中', true);
+        updateMediaSessionMetadata(item);
+
+        const ansReadingNote = speakable.aSpeak !== item.answer ? ` （読み: ${speakable.aSpeak}）` : '';
+
+        // 再生進行に応じた画面表示同期（バックグラウンド時もaudio自体は途切れず最後まで鳴る）
+        const onTimeUpdate = () => {
+          if (sessionId !== playSessionId) return;
+          const t = bgAudioPlayer.currentTime;
+          if (t < timings.speechDur) {
+            setPhase('出題中', true);
+          } else if (t < timings.thinkEndSec) {
+            setPhase(`シンキングタイム (${thinkSec}秒)`, true);
+          } else if (t < timings.ansEndSec) {
+            setPhase('解答読み上げ', true);
+            displayAnswer.textContent = `正解：${item.answer}${ansReadingNote}`;
+          } else {
+            setPhase('次の問題へ移動中', false);
+            displayAnswer.textContent = `正解：${item.answer}${ansReadingNote}`;
+          }
+        };
+
+        const cleanup = () => {
+          bgAudioPlayer.removeEventListener('timeupdate', onTimeUpdate);
+          bgAudioPlayer.removeEventListener('ended', onEnded);
+          bgAudioPlayer.removeEventListener('error', onError);
+        };
+
+        const onEnded = () => {
+          cleanup();
           resolve();
-        }, ms);
+        };
+
+        const onError = () => {
+          cleanup();
+          resolve();
+        };
+
+        bgAudioPlayer.addEventListener('timeupdate', onTimeUpdate);
+        bgAudioPlayer.addEventListener('ended', onEnded);
+        bgAudioPlayer.addEventListener('error', onError);
+
+        bgAudioPlayer.src = currentAudioUrl;
+        bgAudioPlayer.play().catch(() => {
+          cleanup();
+          resolve();
+        });
       });
     }
 
@@ -1480,44 +1874,8 @@
         }
 
         const item = quizList[playOrder[currentIndex]];
-        const speakable = getSpeakableContent(item);
-
-        progressText.textContent = `${currentIndex + 1} / ${playOrder.length} 問目 (元データ ${item.rowNumber}行目)`;
-        displayQuestion.textContent = item.question;
-        displayReadingSub.textContent = speakable.qSpeak !== item.question ? `読み: ${speakable.qSpeak}` : '';
-        displayAnswer.textContent = '';
-
-        // 1. 「問題。」
-        setPhase('出題中', true);
-        await speakText('問題。', sessionId);
+        await playSingleQuestionAudio(item, sessionId);
         if (sessionId !== playSessionId) return;
-
-        // 2. 問題文
-        await speakText(speakable.qSpeak, sessionId);
-        if (sessionId !== playSessionId) return;
-
-        // 3. シンキングタイム
-        const thinkSec = speakable.customThink !== null ? speakable.customThink : (parseFloat(thinkingTimeInput.value) || 0);
-        if (thinkSec > 0) {
-          setPhase(`シンキングタイム (${thinkSec}秒)`, true);
-          await waitMs(thinkSec * 1000, sessionId);
-          if (sessionId !== playSessionId) return;
-        }
-
-        // 4. 「正解は、〇〇。」
-        setPhase('解答読み上げ', true);
-        const ansReadingNote = speakable.aSpeak !== item.answer ? ` （読み: ${speakable.aSpeak}）` : '';
-        displayAnswer.textContent = `正解：${item.answer}${ansReadingNote}`;
-        await speakText(`正解は、${speakable.aSpeak}。`, sessionId);
-        if (sessionId !== playSessionId) return;
-
-        // 5. 次の問題への間隔
-        const intervalSec = parseFloat(intervalTimeInput.value) || 0;
-        if (intervalSec > 0) {
-          setPhase('次の問題へ移動中', false);
-          await waitMs(intervalSec * 1000, sessionId);
-          if (sessionId !== playSessionId) return;
-        }
 
         currentIndex++;
       }
@@ -1529,16 +1887,19 @@
       if (isPaused) {
         isPaused = false;
         isPlaying = true;
-        speechSynthesis.resume();
+        bgAudioPlayer.play().catch(() => {});
+        if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
         updateControlsState();
         return;
       }
 
-      speechSynthesis.cancel();
+      bgAudioPlayer.pause();
       clearTimeout(timerId);
+      clearPhaseTimers();
       playSessionId++;
       isPlaying = true;
       isPaused = false;
+      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'playing';
       updateControlsState();
       startSleepTimerIfNeeded();
       runQuizLoop(playSessionId);
@@ -1547,7 +1908,8 @@
     function pausePlayback() {
       if (!isPlaying || isPaused) return;
       isPaused = true;
-      speechSynthesis.pause();
+      bgAudioPlayer.pause();
+      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
       setPhase('一時停止中', false);
       updateControlsState();
     }
@@ -1556,10 +1918,15 @@
       playSessionId++;
       isPlaying = false;
       isPaused = false;
-      speechSynthesis.cancel();
+      bgAudioPlayer.pause();
+      bgAudioPlayer.removeAttribute('src');
+      bgAudioPlayer.load();
+      revokeCurrentAudio();
+      clearPhaseTimers();
       clearTimeout(timerId);
       timerId = null;
       clearInterval(sleepCheckInterval);
+      if ('mediaSession' in navigator) navigator.mediaSession.playbackState = 'none';
       updateDisplayIdle();
       updateControlsState();
     }
@@ -1740,12 +2107,20 @@
         testBtn.addEventListener('click', async () => {
           stopPlayback();
           const sp = getSpeakableContent(item);
-          playSessionId++;
-          const sid = playSessionId;
-          await speakText('問題。', sid);
-          await speakText(sp.qSpeak, sid);
-          await waitMs(600, sid);
-          await speakText(`正解は、${sp.aSpeak}。`, sid);
+          const rate = parseFloat(rateInput.value) || 1.2;
+          const preset = SYNTH_PRESETS.find(p => p.id === voiceSelect.value) || SYNTH_PRESETS[0];
+          const { blob } = SynthEngine.buildQuestionWavBlob({
+            qText: sp.qSpeak,
+            aText: sp.aSpeak,
+            thinkSec: 0.6,
+            intervalSec: 0,
+            rate,
+            preset
+          });
+          revokeCurrentAudio();
+          currentAudioUrl = URL.createObjectURL(blob);
+          bgAudioPlayer.src = currentAudioUrl;
+          bgAudioPlayer.play().catch(() => {});
         });
         tdTest.appendChild(testBtn);
         tr.appendChild(tdTest);
